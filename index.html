@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英文單字 Bingo 課堂互動遊戲</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- QRCode.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Canvas Confetti CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800;900&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 賓果蓋章動畫與樣式 */
+    @keyframes stampPop {
+      0% { transform: scale(1.35) rotate(-8deg); opacity: 0.5; }
+      60% { transform: scale(0.92) rotate(3deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .stamp-active {
+      animation: stampPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 抽籤滾動閃爍效果 */
+    @keyframes slotPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+    .drawing-pulse {
+      animation: slotPulse 0.15s infinite;
+    }
+
+    /* 連線閃耀效果 */
+    @keyframes lineGlow {
+      0%, 100% { box-shadow: 0 0 0 3px #f59e0b, 0 8px 20px -4px rgba(245, 158, 11, 0.5); }
+      50% { box-shadow: 0 0 0 5px #fbbf24, 0 12px 26px -2px rgba(245, 158, 11, 0.8); }
+    }
+    .bingo-line-cell {
+      animation: lineGlow 1.5s infinite;
+      border-color: #f59e0b !important;
+    }
+
+    /* 隱藏捲軸但保留滾動 */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Toast 訊息提示框 (取代 alert) -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2 w-11/12 max-w-md"></div>
+
+  <!-- 自訂確認對話框 Modal (取代 confirm) -->
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 transform transition-all">
+      <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mb-4 mx-auto">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        </svg>
+      </div>
+      <h3 id="confirm-title" class="text-xl font-black text-center text-slate-800 mb-2">確定要執行嗎？</h3>
+      <p id="confirm-message" class="text-slate-600 text-center text-sm mb-6 leading-relaxed">此動作將會重置目前的進度。</p>
+      <div class="grid grid-cols-2 gap-3">
+        <button id="confirm-cancel-btn" class="py-3 px-4 rounded-2xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 active:scale-95 transition">取消</button>
+        <button id="confirm-ok-btn" class="py-3 px-4 rounded-2xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-95 transition shadow-md shadow-indigo-200">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 頂部導覽列 -->
+  <header id="main-header" class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center font-black text-xl shadow-md">
+          B
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-black tracking-tight text-slate-900 leading-none">Vocab Bingo 單字賓果</h1>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">4×4 互動式課堂單字遊戲 (17字精選題庫)</p>
+        </div>
+      </div>
+
+      <!-- 模式切換分頁 (學生掃 QR Code 進入時可隱藏或精簡) -->
+      <div id="mode-switcher" class="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200">
+        <button id="tab-teacher" onclick="switchMode('teacher')" class="px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-sm">
+          <span>👨‍🏫 老師抽題台</span>
+        </button>
+        <button id="tab-student" onclick="switchMode('student')" class="px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+          <span>🎓 學生賓果卡</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 老師控制台模式 ==================== -->
+  <main id="teacher-view" class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- 左側：抽題機與出題控制 (佔 7 欄) -->
+    <section class="lg:col-span-7 flex flex-col gap-5">
+      
+      <!-- 出題顯示設定與語音開關 -->
+      <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mr-1">投影出題模式：</span>
+          <div class="inline-flex bg-slate-100 p-1 rounded-xl">
+            <button onclick="setTeacherPromptMode('both')" id="t-mode-both" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition">英中全顯示</button>
+            <button onclick="setTeacherPromptMode('zh')" id="t-mode-zh" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">只看中文 (考拼字)</button>
+            <button onclick="setTeacherPromptMode('en')" id="t-mode-en" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">只看英文 (考字義)</button>
+          </div>
+        </div>
+
+        <button id="toggle-auto-voice-btn" onclick="toggleAutoVoice()" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5 hover:bg-emerald-100 transition">
+          <span id="auto-voice-icon">🔊</span>
+          <span id="auto-voice-text">自動朗讀：開</span>
+        </button>
+      </div>
+
+      <!-- 主抽題顯示螢幕 -->
+      <div class="bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 rounded-3xl p-6 sm:p-10 text-white shadow-xl relative overflow-hidden flex flex-col items-center justify-center min-h-[290px] sm:min-h-[340px]">
+        <!-- 背景裝飾圓圈 -->
+        <div class="absolute -top-16 -right-16 w-56 h-56 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
+        <div class="absolute -bottom-20 -left-16 w-64 h-64 bg-indigo-400/20 rounded-full blur-2xl pointer-events-none"></div>
+
+        <!-- 進度徽章 -->
+        <div class="w-full flex items-center justify-between mb-4 z-10">
+          <span id="draw-order-badge" class="px-3.5 py-1 rounded-full bg-white/15 backdrop-blur-md text-xs sm:text-sm font-bold tracking-wide border border-white/20">
+            準備開始抽題
+          </span>
+          <span id="draw-progress-badge" class="px-3.5 py-1 rounded-full bg-amber-400/20 text-amber-200 text-xs sm:text-sm font-extrabold border border-amber-300/30">
+            已抽出 0 / 17 字
+          </span>
+        </div>
+
+        <!-- 單字大字展示區 -->
+        <div id="draw-display-box" class="my-auto text-center z-10 w-full py-4">
+          <div id="current-en-word" class="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight mb-3 drop-shadow-md break-words">
+            READY?
+          </div>
+          <div id="current-zh-word" class="text-2xl sm:text-3xl md:text-4xl font-bold text-indigo-100">
+            點擊下方按鈕抽出第一個單字
+          </div>
+        </div>
+
+        <!-- 揭示解答 & 重聽發音工具列 -->
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-3 z-10">
+          <button id="replay-voice-btn" onclick="speakCurrentTeacherWord()" disabled class="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 disabled:opacity-40 disabled:pointer-events-none backdrop-blur-md font-bold text-sm flex items-center gap-2 border border-white/20 transition active:scale-95">
+            <span>🔊 重聽發音</span>
+          </button>
+          <button id="reveal-answer-btn" onclick="revealTeacherAnswer()" class="hidden px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm flex items-center gap-1.5 shadow-lg transition active:scale-95">
+            <span>👁️ 顯示完整解答</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 抽題操作按鈕列 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button id="draw-next-btn" onclick="drawNextWord()" class="sm:col-span-2 py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-lg sm:text-xl shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 transition transform active:scale-[0.98]">
+          <span>🎲 抽出下一個單字</span>
+        </button>
+        <button onclick="confirmResetTeacherGame()" class="py-4 px-5 rounded-2xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-rose-200 font-extrabold text-base flex items-center justify-center gap-2 transition active:scale-[0.98]">
+          <span>🔄 重新開始新局</span>
+        </button>
+      </div>
+
+      <!-- 17 個單字總覽狀態板 -->
+      <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3.5">
+          <h2 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+            <span>📋 單字抽籤紀錄總表</span>
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500">共 17 字</span>
+          </h2>
+          <span class="text-xs text-slate-400 font-medium">點擊單字可朗讀發音</span>
+        </div>
+        <div id="teacher-word-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+          <!-- JS 動態生成 17 個單字卡片 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：QR Code 學生加入區 (佔 5 欄) -->
+    <aside class="lg:col-span-5 flex flex-col gap-5">
+      <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 flex flex-col items-center text-center sticky top-24">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-extrabold mb-3">
+          <span>📱 學生手機掃碼加入</span>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-black text-slate-900 mb-1">掃描 QR Code 領取賓果卡</h2>
+        <p class="text-sm text-slate-500 mb-5">每位學生掃描後將自動產生專屬的隨機 4×4 單字卡</p>
+
+        <!-- QR Code 容器 -->
+        <div onclick="openQrModal()" title="點擊放大 QR Code" class="p-4 bg-white rounded-3xl border-2 border-dashed border-indigo-200 shadow-inner cursor-pointer hover:border-indigo-400 transition group relative">
+          <div id="teacher-qrcode" class="flex items-center justify-center"></div>
+          <div class="mt-2.5 text-xs font-bold text-indigo-600 group-hover:underline flex items-center justify-center gap-1">
+            <span>🔍 點擊放大投影 QR Code</span>
+          </div>
+        </div>
+
+        <!-- 學生專屬連結複製與預覽 -->
+        <div class="w-full mt-5 pt-5 border-t border-slate-100 flex flex-col gap-2.5">
+          <div class="flex items-center gap-2 bg-slate-50 p-2 rounded-2xl border border-slate-200">
+            <input id="student-url-input" type="text" readonly class="bg-transparent text-xs text-slate-500 font-mono w-full px-2 focus:outline-none" value="" />
+            <button onclick="copyStudentLink()" class="shrink-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition active:scale-95">
+              複製連結
+            </button>
+          </div>
+          <button onclick="switchMode('student')" class="w-full py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition">
+            👀 切換預覽學生手機畫面
+          </button>
+        </div>
+
+        <!-- 課堂玩法小提示 -->
+        <div class="w-full mt-5 bg-amber-50/80 rounded-2xl p-4 text-left border border-amber-200/70">
+          <h3 class="text-xs font-black text-amber-800 uppercase tracking-wider mb-1.5">💡 課堂進行步驟</h3>
+          <ol class="text-xs text-amber-900/80 space-y-1 list-decimal list-inside font-medium leading-relaxed">
+            <li>投影此畫面，請學生用手機相機掃描 QR Code。</li>
+            <li>老師可切換「只看中文」或「只看英文」增加挑戰度。</li>
+            <li>點擊「抽出下一個單字」，學生在自己卡片上找出並圈選。</li>
+            <li>達成指定連線數（預設 2 條線）時大喊 <strong>BINGO!</strong></li>
+          </ol>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 放大 QR Code 投影彈窗 Modal -->
+  <div id="qr-modal" onclick="closeQrModal(event)" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl relative" onclick="event.stopPropagation()">
+      <button onclick="closeQrModal()" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center transition">✕</button>
+      <span class="inline-block px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold mb-2">全班掃描加入</span>
+      <h3 class="text-2xl font-black text-slate-900 mb-1">英文單字 Bingo</h3>
+      <p class="text-sm text-slate-500 mb-6">請開啟手機相機掃描下方條碼</p>
+      <div id="modal-qrcode" class="flex items-center justify-center p-4 bg-white rounded-2xl border-2 border-slate-100 mx-auto w-fit shadow-md"></div>
+      <button onclick="copyStudentLink()" class="mt-6 w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition">
+        📋 複製學生加入網址
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 學生 4x4 賓果卡模式 ==================== -->
+  <main id="student-view" class="hidden flex-1 max-w-lg w-full mx-auto p-3 sm:p-5 flex-col gap-3.5 pb-10">
+
+    <!-- BINGO 慶祝橫幅 (達成連線時顯示) -->
+    <div id="bingo-banner" class="hidden bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 text-slate-950 rounded-3xl p-4 shadow-xl border-2 border-white transform transition-all">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="text-3xl sm:text-4xl animate-bounce">🎉</span>
+          <div>
+            <div class="text-xl sm:text-2xl font-black tracking-tight leading-none">BINGO！恭喜連線！</div>
+            <p id="bingo-banner-sub" class="text-xs sm:text-sm font-extrabold text-slate-900/80 mt-1">已達成 2 條連線，快舉手喊 BINGO！</p>
+          </div>
+        </div>
+        <button onclick="triggerConfetti()" class="px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-xs font-black shadow-sm active:scale-95 transition">
+          再慶祝一次 🎊
+        </button>
+      </div>
+    </div>
+
+    <!-- 學生資訊與連線儀表板 -->
+    <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-200/80 flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-2">
+        <!-- 座號/姓名輸入 -->
+        <div class="flex items-center gap-2 flex-1 bg-slate-50 px-3 py-2 rounded-2xl border border-slate-200 focus-within:border-indigo-500 focus-within:bg-white transition">
+          <span class="text-base">🧑‍🎓</span>
+          <input id="student-name-input" type="text" maxlength="16" placeholder="輸入座號 / 姓名 (選填)" oninput="saveStudentName()" class="bg-transparent text-sm font-bold text-slate-800 placeholder-slate-400 w-full focus:outline-none" />
+        </div>
+
+        <!-- 目標連線數設定 -->
+        <div class="flex items-center gap-1.5 bg-indigo-50 px-3 py-2 rounded-2xl border border-indigo-100 shrink-0">
+          <label for="target-lines-select" class="text-xs font-extrabold text-indigo-800">目標：</label>
+          <select id="target-lines-select" onchange="updateTargetLines()" class="bg-transparent text-xs sm:text-sm font-black text-indigo-700 focus:outline-none cursor-pointer">
+            <option value="1">1 條線</option>
+            <option value="2" selected>2 條線</option>
+            <option value="3">3 條線</option>
+            <option value="4">4 條線</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 連線數狀態與卡片顯示模式 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-slate-500">目前連線數：</span>
+          <span id="student-line-count" class="px-3 py-1 rounded-full bg-indigo-600 text-white text-sm font-black shadow-sm">
+            0 條
+          </span>
+        </div>
+
+        <!-- 格子語言顯示切換 -->
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl">
+          <button onclick="setStudentCardDisplay('both')" id="s-disp-both" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm transition">英+中</button>
+          <button onclick="setStudentCardDisplay('en')" id="s-disp-en" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">僅英文</button>
+          <button onclick="setStudentCardDisplay('zh')" id="s-disp-zh" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">僅中文</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4x4 賓果卡核心網格 -->
+    <div class="bg-white rounded-3xl p-3 sm:p-4 shadow-md border border-slate-200/90">
+      <div class="flex items-center justify-between mb-2.5 px-1">
+        <span class="text-xs font-extrabold text-slate-400">👆 點擊格子圈選 / 取消</span>
+        <span class="text-xs font-extrabold text-indigo-500">🔊 點小喇叭聽發音</span>
+      </div>
+
+      <div id="student-bingo-grid" class="grid grid-cols-4 gap-2 sm:gap-2.5 aspect-square w-full">
+        <!-- JS 動態生成 16 個賓果格子 -->
+      </div>
+    </div>
+
+    <!-- 底部學生操作按鈕列 -->
+    <div class="grid grid-cols-2 gap-3 mt-1">
+      <button onclick="confirmClearStudentMarks()" class="py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95">
+        <span>🧹 清除全部圈選</span>
+      </button>
+      <button onclick="confirmShuffleStudentCard()" class="py-3.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md shadow-indigo-200 transition active:scale-95">
+        <span>🔀 重新洗牌 (換新卡)</span>
+      </button>
+    </div>
+
+    <!-- 老師端快速返回按鈕 (僅在網址沒有強制鎖定學生模式時顯示) -->
+    <div id="back-to-teacher-wrap" class="text-center mt-2">
+      <button onclick="switchMode('teacher')" class="text-xs font-bold text-slate-400 hover:text-indigo-600 underline transition">
+        切換回老師控制台
+      </button>
+    </div>
+  </main>
+
+  <script>
+    /**
+     * 17 個核心單字題庫
+     */
+    const VOCAB_LIST = [
+      { id: 1, en: "familiar", zh: "熟悉的" },
+      { id: 2, en: "urge", zh: "衝動" },
+      { id: 3, en: "strategy", zh: "策略" },
+      { id: 4, en: "visible", zh: "看得見的" },
+      { id: 5, en: "purchase", zh: "購買" },
+      { id: 6, en: "profitable", zh: "有利潤的" },
+      { id: 7, en: "similarly", zh: "同樣地；相似的" },
+      { id: 8, en: "aim", zh: "針對；對象是" },
+      { id: 9, en: "impulse", zh: "衝動" },
+      { id: 10, en: "display", zh: "展示；陳列" },
+      { id: 11, en: "offer", zh: "特價" },
+      { id: 12, en: "customer", zh: "顧客" },
+      { id: 13, en: "advantage", zh: "優勢；有利條件" },
+      { id: 14, en: "eventually", zh: "最後" },
+      { id: 15, en: "trap", zh: "圈套" },
+      { id: 16, en: "aware", zh: "知道；意識到" },
+      { id: 17, en: "clever", zh: "聰明的" }
+    ];
+
+    /**
+     * 4x4 賓果所有 10 條連線索引組合 (0 ~ 15)
+     */
+    const BINGO_LINES = [
+      // 4 條橫排
+      [0, 1, 2, 3],
+      [4, 5, 6, 7],
+      [8, 9, 10, 11],
+      [12, 13, 14, 15],
+      // 4 條直排
+      [0, 4, 8, 12],
+      [1, 5, 9, 13],
+      [2, 6, 10, 14],
+      [3, 7, 11, 15],
+      // 2 條對角線
+      [0, 5, 10, 15],
+      [3, 6, 9, 12]
+    ];
+
+    // LocalStorage 儲存鍵名
+    const STORAGE_KEYS = {
+      TEACHER_STATE: "vocab_bingo_teacher_v1",
+      STUDENT_STATE: "vocab_bingo_student_v1"
+    };
+
+    // 全域狀態管理
+    let currentMode = "teacher"; // 'teacher' | 'student'
+    let isStudentUrlLocked = false;
+
+    // 老師端狀態
+    let teacherState = {
+      drawnIds: [],          // 依序抽出的單字 ID 陣列
+      promptMode: "both",    // 'both' | 'zh' | 'en'
+      autoVoice: true,       // 是否自動朗讀
+      answerRevealed: false  // 當隱藏英文或中文時，是否手動揭示解答
+    };
+    let isDrawingAnimation = false;
+
+    // 學生端狀態
+    let studentState = {
+      cardIds: [],           // 16 個單字 ID 陣列
+      markedIndices: [],     // 已圈選的格子索引 (0~15)
+      displayMode: "both",   // 'both' | 'en' | 'zh'
+      targetLines: 2,        // 達成 BINGO 所需連線數
+      studentName: "",       // 學生姓名/座號
+      hasCelebrated: false   // 是否已觸發過本次達標慶祝
+    };
+
+    // 自訂確認視窗回呼
+    let confirmCallback = null;
+
+    /**
+     * 初始化應用程式
+     */
+    window.addEventListener("DOMContentLoaded", () => {
+      initConfirmModal();
+      loadStatesFromStorage();
+      setupQRCodes();
+      renderTeacherWordGrid();
+      updateTeacherDisplayUI();
+      renderStudentCard();
+
+      // 檢查網址參數 ?mode=student
+      const urlParams = new URLSearchParams(window.location.search);
+      const modeParam = urlParams.get("mode");
+      if (modeParam === "student") {
+        isStudentUrlLocked = true;
+        // 學生掃描 QR Code 進入時，隱藏模式切換分頁，給予最純淨的手機畫面
+        document.getElementById("mode-switcher").classList.add("hidden");
+        document.getElementById("back-to-teacher-wrap").classList.add("hidden");
+        switchMode("student");
+      } else {
+        switchMode("teacher");
+      }
+    });
+
+    /**
+     * 顯示輕量 Toast 通知 (取代 alert)
+     */
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      const bgColors = {
+        info: "bg-slate-800 text-white",
+        success: "bg-emerald-600 text-white",
+        warning: "bg-amber-500 text-slate-950"
+      };
+      toast.className = `${bgColors[type] || bgColors.info} px-4 py-2.5 rounded-2xl shadow-lg text-sm font-bold flex items-center gap-2 transform transition-all duration-300 translate-y-[-10px] opacity-0`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove("translate-y-[-10px]", "opacity-0");
+      });
+
+      setTimeout(() => {
+        toast.classList.add("opacity-0", "translate-y-[-10px]");
+        setTimeout(() => toast.remove(), 300);
+      }, 2600);
+    }
+
+    /**
+     * 自訂確認對話框初始化與開啟
+     */
+    function initConfirmModal() {
+      const modal = document.getElementById("confirm-modal");
+      const cancelBtn = document.getElementById("confirm-cancel-btn");
+      const okBtn = document.getElementById("confirm-ok-btn");
+
+      cancelBtn.addEventListener("click", () => {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+        confirmCallback = null;
+      });
+
+      okBtn.addEventListener("click", () => {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+        if (typeof confirmCallback === "function") {
+          confirmCallback();
+        }
+        confirmCallback = null;
+      });
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-message").textContent = message;
+      confirmCallback = onConfirm;
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    /**
+     * 語音合成朗讀英文單字 (Web Speech API)
+     */
+    function speakWord(englishText) {
+      if (!("speechSynthesis" in window)) {
+        showToast("您的瀏覽器不支援語音朗讀功能", "warning");
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(englishText);
+        utterance.lang = "en-US";
+        utterance.rate = 0.9; // 略微放慢，適合學生聽清楚發音
+        utterance.pitch = 1.0;
+
+        // 嘗試挑選較自然的英文語音
+        const voices = window.speechSynthesis.getVoices();
+        const preferredVoice = voices.find(v => v.lang.includes("en-US") && (v.name.includes("Google") || v.name.includes("Samantha") || v.name.includes("Natural")))
+          || voices.find(v => v.lang.startsWith("en"));
+        if (preferredVoice) {
+          utterance.voice = preferredVoice;
+        }
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        console.warn("SpeechSynthesis error:", err);
+      }
+    }
+
+    /**
+     * 讀取與儲存 LocalStorage 狀態
+     */
+    function loadStatesFromStorage() {
+      try {
+        const savedTeacher = localStorage.getItem(STORAGE_KEYS.TEACHER_STATE);
+        if (savedTeacher) {
+          teacherState = { ...teacherState, ...JSON.parse(savedTeacher) };
+        }
+      } catch (e) {
+        console.warn("讀取老師狀態失敗", e);
+      }
+
+      try {
+        const savedStudent = localStorage.getItem(STORAGE_KEYS.STUDENT_STATE);
+        if (savedStudent) {
+          const parsed = JSON.parse(savedStudent);
+          if (Array.isArray(parsed.cardIds) && parsed.cardIds.length === 16) {
+            studentState = { ...studentState, ...parsed };
+          } else {
+            generateNewStudentCard(false);
+          }
+        } else {
+          generateNewStudentCard(false);
+        }
+      } catch (e) {
+        generateNewStudentCard(false);
+      }
+    }
+
+    function saveTeacherState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.TEACHER_STATE, JSON.stringify(teacherState));
+      } catch (e) {}
+    }
+
+    function saveStudentState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.STUDENT_STATE, JSON.stringify(studentState));
+      } catch (e) {}
+    }
+
+    /**
+     * 模式切換 (老師控制台 / 學生賓果卡)
+     */
+    function switchMode(mode) {
+      currentMode = mode;
+      const teacherView = document.getElementById("teacher-view");
+      const studentView = document.getElementById("student-view");
+      const tabTeacher = document.getElementById("tab-teacher");
+      const tabStudent = document.getElementById("tab-student");
+
+      if (mode === "teacher") {
+        teacherView.classList.remove("hidden");
+        teacherView.classList.add("grid");
+        studentView.classList.add("hidden");
+        studentView.classList.remove("flex");
+
+        tabTeacher.className = "px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-sm";
+        tabStudent.className = "px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900";
+      } else {
+        teacherView.classList.add("hidden");
+        teacherView.classList.remove("grid");
+        studentView.classList.remove("hidden");
+        studentView.classList.add("flex");
+
+        tabStudent.className = "px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-sm";
+        tabTeacher.className = "px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900";
+
+        renderStudentCard();
+      }
+    }
+
+    /**
+     * ==================== QR Code 產生與分享邏輯 ====================
+     */
+    function getStudentJoinUrl() {
+      const url = new URL(window.location.href);
+      url.searchParams.set("mode", "student");
+      return url.toString();
+    }
+
+    function setupQRCodes() {
+      const studentUrl = getStudentJoinUrl();
+      const urlInput = document.getElementById("student-url-input");
+      if (urlInput) urlInput.value = studentUrl;
+
+      const teacherQrEl = document.getElementById("teacher-qrcode");
+      const modalQrEl = document.getElementById("modal-qrcode");
+
+      if (teacherQrEl && typeof QRCode !== "undefined") {
+        teacherQrEl.innerHTML = "";
+        new QRCode(teacherQrEl, {
+          text: studentUrl,
+          width: 196,
+          height: 196,
+          colorDark: "#1e1b4b",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
+
+      if (modalQrEl && typeof QRCode !== "undefined") {
+        modalQrEl.innerHTML = "";
+        new QRCode(modalQrEl, {
+          text: studentUrl,
+          width: 280,
+          height: 280,
+          colorDark: "#1e1b4b",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
+    }
+
+    function openQrModal() {
+      const modal = document.getElementById("qr-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeQrModal() {
+      const modal = document.getElementById("qr-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function copyStudentLink() {
+      const studentUrl = getStudentJoinUrl();
+      const input = document.getElementById("student-url-input");
+      if (input) {
+        input.value = studentUrl;
+        input.select();
+        input.setSelectionRange(0, 99999);
+        try {
+          document.execCommand("copy");
+          showToast("✅ 已複製學生專屬加入連結！", "success");
+        } catch (err) {
+          showToast("複製失敗，請手動選取網址複製", "warning");
+        }
+      }
+    }
+
+    /**
+     * ==================== 老師抽題機邏輯 ====================
+     */
+    function setTeacherPromptMode(mode) {
+      teacherState.promptMode = mode;
+      saveTeacherState();
+
+      // 更新按鈕樣式
+      ["both", "zh", "en"].forEach(m => {
+        const btn = document.getElementById(`t-mode-${m}`);
+        if (m === mode) {
+          btn.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition";
+        } else {
+          btn.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition";
+        }
+      });
+
+      updateTeacherDisplayUI();
+    }
+
+    function toggleAutoVoice() {
+      teacherState.autoVoice = !teacherState.autoVoice;
+      saveTeacherState();
+      updateAutoVoiceButton();
+    }
+
+    function updateAutoVoiceButton() {
+      const btn = document.getElementById("toggle-auto-voice-btn");
+      const icon = document.getElementById("auto-voice-icon");
+      const text = document.getElementById("auto-voice-text");
+      if (teacherState.autoVoice) {
+        btn.className = "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5 hover:bg-emerald-100 transition";
+        icon.textContent = "🔊";
+        text.textContent = "自動朗讀：開";
+      } else {
+        btn.className = "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1.5 hover:bg-slate-200 transition";
+        icon.textContent = "🔇";
+        text.textContent = "自動朗讀：關";
+      }
+    }
+
+    function drawNextWord() {
+      if (isDrawingAnimation) return;
+
+      const remainingWords = VOCAB_LIST.filter(w => !teacherState.drawnIds.includes(w.id));
+      if (remainingWords.length === 0) {
+        showToast("🎉 全部 17 個單字都已經抽完囉！", "warning");
+        return;
+      }
+
+      isDrawingAnimation = true;
+      teacherState.answerRevealed = false;
+      const drawBtn = document.getElementById("draw-next-btn");
+      drawBtn.disabled = true;
+
+      const enEl = document.getElementById("current-en-word");
+      const zhEl = document.getElementById("current-zh-word");
+      const displayBox = document.getElementById("draw-display-box");
+      displayBox.classList.add("drawing-pulse");
+
+      // 隨機挑選最終目標單字
+      const targetWord = remainingWords[Math.floor(Math.random() * remainingWords.length)];
+
+      // 滾動動畫效果 (約 0.65 秒)
+      let ticks = 0;
+      const maxTicks = 10;
+      const interval = setInterval(() => {
+        const randomPreview = VOCAB_LIST[Math.floor(Math.random() * VOCAB_LIST.length)];
+        enEl.textContent = randomPreview.en;
+        zhEl.textContent = randomPreview.zh;
+        ticks++;
+
+        if (ticks >= maxTicks) {
+          clearInterval(interval);
+          displayBox.classList.remove("drawing-pulse");
+
+          teacherState.drawnIds.push(targetWord.id);
+          saveTeacherState();
+
+          isDrawingAnimation = false;
+          drawBtn.disabled = false;
+
+          updateTeacherDisplayUI();
+          renderTeacherWordGrid();
+
+          if (teacherState.autoVoice) {
+            speakWord(targetWord.en);
+          }
+        }
+      }, 60);
+    }
+
+    function revealTeacherAnswer() {
+      teacherState.answerRevealed = true;
+      updateTeacherDisplayUI();
+    }
+
+    function speakCurrentTeacherWord() {
+      if (teacherState.drawnIds.length === 0) return;
+      const lastId = teacherState.drawnIds[teacherState.drawnIds.length - 1];
+      const word = VOCAB_LIST.find(w => w.id === lastId);
+      if (word) speakWord(word.en);
+    }
+
+    function updateTeacherDisplayUI() {
+      updateAutoVoiceButton();
+
+      // 同步出題模式按鈕狀態
+      ["both", "zh", "en"].forEach(m => {
+        const btn = document.getElementById(`t-mode-${m}`);
+        if (btn) {
+          btn.className = (m === teacherState.promptMode)
+            ? "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition"
+            : "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition";
+        }
+      });
+
+      const drawnCount = teacherState.drawnIds.length;
+      document.getElementById("draw-progress-badge").textContent = `已抽出 ${drawnCount} / ${VOCAB_LIST.length} 字`;
+
+      const orderBadge = document.getElementById("draw-order-badge");
+      const enEl = document.getElementById("current-en-word");
+      const zhEl = document.getElementById("current-zh-word");
+      const replayBtn = document.getElementById("replay-voice-btn");
+      const revealBtn = document.getElementById("reveal-answer-btn");
+      const drawBtn = document.getElementById("draw-next-btn");
+
+      if (drawnCount === 0) {
+        orderBadge.textContent = "準備開始抽題";
+        enEl.textContent = "READY?";
+        zhEl.textContent = "點擊下方按鈕抽出第一個單字";
+        replayBtn.disabled = true;
+        revealBtn.classList.add("hidden");
+        drawBtn.innerHTML = "<span>🎲 抽出第一個單字</span>";
+        return;
+      }
+
+      const lastId = teacherState.drawnIds[drawnCount - 1];
+      const word = VOCAB_LIST.find(w => w.id === lastId);
+      orderBadge.textContent = `第 ${drawnCount} 題`;
+      replayBtn.disabled = false;
+
+      if (drawnCount >= VOCAB_LIST.length) {
+        drawBtn.innerHTML = "<span>✅ 全部 17 字已抽完</span>";
+      } else {
+        drawBtn.innerHTML = "<span>🎲 抽出下一個單字</span>";
+      }
+
+      // 根據老師選擇的投影出題模式決定顯示內容
+      const showAll = teacherState.promptMode === "both" || teacherState.answerRevealed;
+      if (showAll) {
+        enEl.textContent = word.en;
+        zhEl.textContent = word.zh;
+        revealBtn.classList.add("hidden");
+      } else if (teacherState.promptMode === "zh") {
+        // 只顯示中文提示，考學生英文
+        enEl.textContent = "❓ 猜猜英文單字";
+        zhEl.textContent = word.zh;
+        revealBtn.classList.remove("hidden");
+      } else if (teacherState.promptMode === "en") {
+        // 只顯示英文單字，考學生中文
+        enEl.textContent = word.en;
+        zhEl.textContent = "❓ 中文意思是什麼？";
+        revealBtn.classList.remove("hidden");
+      }
+    }
+
+    function renderTeacherWordGrid() {
+      const grid = document.getElementById("teacher-word-grid");
+      grid.innerHTML = "";
+
+      VOCAB_LIST.forEach(word => {
+        const drawIndex = teacherState.drawnIds.indexOf(word.id);
+        const isDrawn = drawIndex !== -1;
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.onclick = () => speakWord(word.en);
+        card.title = "點擊朗讀發音";
+
+        if (isDrawn) {
+          const isLatest = drawIndex === teacherState.drawnIds.length - 1;
+          card.className = `p-3 rounded-2xl border-2 text-left transition relative flex flex-col justify-between ${
+            isLatest
+              ? "bg-amber-50 border-amber-400 shadow-md ring-2 ring-amber-200"
+              : "bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100/70"
+          }`;
+          card.innerHTML = `
+            <div class="flex items-center justify-between w-full mb-1">
+              <span class="w-5 h-5 rounded-full ${isLatest ? "bg-amber-500 text-slate-950" : "bg-indigo-600 text-white"} text-[11px] font-black flex items-center justify-center">
+                ${drawIndex + 1}
+              </span>
+              <span class="text-xs opacity-60">🔊</span>
+            </div>
+            <div class="font-black text-sm sm:text-base text-slate-900 leading-tight truncate w-full">${word.en}</div>
+            <div class="text-xs font-bold text-slate-600 mt-0.5 truncate w-full">${word.zh}</div>
+          `;
+        } else {
+          card.className = "p-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-left opacity-55 hover:opacity-90 transition flex flex-col justify-between";
+          card.innerHTML = `
+            <div class="flex items-center justify-between w-full mb-1">
+              <span class="text-[11px] font-bold text-slate-400">未抽出</span>
+              <span class="text-xs opacity-40">🔊</span>
+            </div>
+            <div class="font-bold text-sm sm:text-base text-slate-600 leading-tight truncate w-full">${word.en}</div>
+            <div class="text-xs font-medium text-slate-400 mt-0.5 truncate w-full">${word.zh}</div>
+          `;
+        }
+
+        grid.appendChild(card);
+      });
+    }
+
+    function confirmResetTeacherGame() {
+      openConfirmModal(
+        "重新開始新局？",
+        "這將會清空目前已抽出的單字順序紀錄，並重置抽題機。",
+        () => {
+          teacherState.drawnIds = [];
+          teacherState.answerRevealed = false;
+          saveTeacherState();
+          updateTeacherDisplayUI();
+          renderTeacherWordGrid();
+          showToast("🔄 已重新開始全新一局！", "success");
+        }
+      );
+    }
+
+    /**
+     * ==================== 學生 4x4 賓果卡邏輯 ====================
+     */
+    function generateNewStudentCard(shouldSave = true) {
+      // 從 17 個單字中洗牌後隨機選出 16 個
+      const shuffled = [...VOCAB_LIST].sort(() => Math.random() - 0.5);
+      studentState.cardIds = shuffled.slice(0, 16).map(w => w.id);
+      studentState.markedIndices = [];
+      studentState.hasCelebrated = false;
+      if (shouldSave) {
+        saveStudentState();
+      }
+    }
+
+    function saveStudentName() {
+      const input = document.getElementById("student-name-input");
+      studentState.studentName = input.value.trim();
+      saveStudentState();
+    }
+
+    function updateTargetLines() {
+      const select = document.getElementById("target-lines-select");
+      studentState.targetLines = parseInt(select.value, 10) || 2;
+      studentState.hasCelebrated = false;
+      saveStudentState();
+      evaluateStudentBingo();
+    }
+
+    function setStudentCardDisplay(mode) {
+      studentState.displayMode = mode;
+      saveStudentState();
+      renderStudentCard();
+    }
+
+    function toggleCellMark(cellIndex) {
+      const idxPos = studentState.markedIndices.indexOf(cellIndex);
+      if (idxPos === -1) {
+        studentState.markedIndices.push(cellIndex);
+      } else {
+        studentState.markedIndices.splice(idxPos, 1);
+      }
+      saveStudentState();
+      renderStudentCard(cellIndex);
+    }
+
+    function evaluateStudentBingo() {
+      const markedSet = new Set(studentState.markedIndices);
+      const completedLines = BINGO_LINES.filter(line => line.every(idx => markedSet.has(idx)));
+      const lineCount = completedLines.length;
+
+      // 收集所有屬於已完成連線的格子索引，用於發光特效
+      const lineCellIndices = new Set();
+      completedLines.forEach(line => line.forEach(idx => lineCellIndices.add(idx)));
+
+      // 更新連線數顯示
+      const countBadge = document.getElementById("student-line-count");
+      countBadge.textContent = `${lineCount} 條`;
+
+      const banner = document.getElementById("bingo-banner");
+      const bannerSub = document.getElementById("bingo-banner-sub");
+      const namePrefix = studentState.studentName ? `${studentState.studentName} ` : "";
+
+      if (lineCount >= studentState.targetLines) {
+        banner.classList.remove("hidden");
+        bannerSub.textContent = `${namePrefix}已達成 ${lineCount} 條連線（目標 ${studentState.targetLines} 條），快舉手喊 BINGO！`;
+
+        if (!studentState.hasCelebrated) {
+          studentState.hasCelebrated = true;
+          saveStudentState();
+          triggerConfetti();
+        }
+      } else {
+        banner.classList.add("hidden");
+        studentState.hasCelebrated = false;
+      }
+
+      return lineCellIndices;
+    }
+
+    function renderStudentCard(justClickedIndex = -1) {
+      // 同步輸入框與下拉選單值
+      const nameInput = document.getElementById("student-name-input");
+      if (nameInput && nameInput.value !== studentState.studentName) {
+        nameInput.value = studentState.studentName || "";
+      }
+      const targetSelect = document.getElementById("target-lines-select");
+      if (targetSelect) {
+        targetSelect.value = String(studentState.targetLines);
+      }
+
+      // 同步顯示模式按鈕
+      ["both", "en", "zh"].forEach(m => {
+        const btn = document.getElementById(`s-disp-${m}`);
+        if (btn) {
+          btn.className = (m === studentState.displayMode)
+            ? "px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm transition"
+            : "px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition";
+        }
+      });
+
+      const lineCellIndices = evaluateStudentBingo();
+      const grid = document.getElementById("student-bingo-grid");
+      grid.innerHTML = "";
+
+      studentState.cardIds.forEach((wordId, idx) => {
+        const word = VOCAB_LIST.find(w => w.id === wordId) || VOCAB_LIST[0];
+        const isMarked = studentState.markedIndices.includes(idx);
+        const isInLine = lineCellIndices.has(idx);
+        const isJustClicked = idx === justClickedIndex;
+
+        const cell = document.createElement("div");
+        cell.setAttribute("role", "button");
+        cell.setAttribute("tabindex", "0");
+        cell.onclick = () => toggleCellMark(idx);
+
+        let baseClasses = "relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center select-none cursor-pointer transition-all duration-150 border-2 overflow-hidden ";
+        if (isMarked) {
+          baseClasses += "bg-gradient-to-br from-indigo-600 to-violet-600 text-white border-indigo-700 shadow-md ";
+          if (isJustClicked) baseClasses += "stamp-active ";
+          if (isInLine) baseClasses += "bingo-line-cell ";
+        } else {
+          baseClasses += "bg-slate-50 hover:bg-indigo-50/60 active:scale-95 text-slate-800 border-slate-200 ";
+        }
+        cell.className = baseClasses;
+
+        // 語音小喇叭按鈕 (阻止冒泡避免觸發圈選)
+        const speakerBtn = document.createElement("button");
+        speakerBtn.type = "button";
+        speakerBtn.title = "聽發音";
+        speakerBtn.className = `absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center text-[11px] transition z-10 ${
+          isMarked ? "bg-white/20 hover:bg-white/35 text-white" : "bg-slate-200/70 hover:bg-indigo-100 text-slate-600"
+        }`;
+        speakerBtn.innerHTML = "🔊";
+        speakerBtn.onclick = (e) => {
+          e.stopPropagation();
+          speakWord(word.en);
+        };
+        cell.appendChild(speakerBtn);
+
+        // 圈選勾勾浮水印
+        if (isMarked) {
+          const checkBadge = document.createElement("span");
+          checkBadge.className = "absolute top-1 left-1.5 text-[11px] font-black text-amber-300";
+          checkBadge.textContent = "★";
+          cell.appendChild(checkBadge);
+        }
+
+        // 單字文字內容
+        const contentWrap = document.createElement("div");
+        contentWrap.className = "w-full px-0.5 mt-2 flex flex-col items-center justify-center";
+
+        if (studentState.displayMode === "both") {
+          contentWrap.innerHTML = `
+            <div class="font-black text-xs sm:text-sm md:text-base leading-tight break-words w-full">${word.en}</div>
+            <div class="text-[11px] sm:text-xs font-bold mt-1 leading-tight line-clamp-2 ${isMarked ? "text-indigo-100" : "text-slate-500"}">${word.zh}</div>
+          `;
+        } else if (studentState.displayMode === "en") {
+          contentWrap.innerHTML = `
+            <div class="font-black text-sm sm:text-base md:text-lg leading-tight break-words w-full">${word.en}</div>
+          `;
+        } else {
+          contentWrap.innerHTML = `
+            <div class="font-black text-xs sm:text-sm md:text-base leading-snug break-words w-full">${word.zh}</div>
+          `;
+        }
+
+        cell.appendChild(contentWrap);
+        grid.appendChild(cell);
+      });
+    }
+
+    function confirmClearStudentMarks() {
+      if (studentState.markedIndices.length === 0) {
+        showToast("目前還沒有圈選任何格子喔！", "info");
+        return;
+      }
+      openConfirmModal(
+        "清除全部圈選？",
+        "將會取消目前這張卡片上的所有標記，單字排列順序會保留。",
+        () => {
+          studentState.markedIndices = [];
+          studentState.hasCelebrated = false;
+          saveStudentState();
+          renderStudentCard();
+          showToast("🧹 已清除全部圈選標記", "success");
+        }
+      );
+    }
+
+    function confirmShuffleStudentCard() {
+      openConfirmModal(
+        "重新洗牌換新卡？",
+        "系統會從 17 個單字中重新隨機抽出 16 個單字並打亂順序，目前的圈選將會清空。",
+        () => {
+          generateNewStudentCard(true);
+          renderStudentCard();
+          showToast("🔀 已為您產生全新的 4×4 單字卡！", "success");
+        }
+      );
+    }
+
+    /**
+     * 彩帶慶祝動畫 (Canvas Confetti)
+     */
+    function triggerConfetti() {
+      if (typeof confetti !== "function") return;
+      const duration = 2200;
+      const end = Date.now() + duration;
+
+      (function frame() {
+        confetti({
+          particleCount: 5,
+          angle: 60,
+          spread: 55,
+          origin: { x: 0, y: 0.7 },
+          colors: ["#4f46e5", "#f59e0b", "#10b981", "#ec4899"]
+        });
+        confetti({
+          particleCount: 5,
+          angle: 120,
+          spread: 55,
+          origin: { x: 1, y: 0.7 },
+          colors: ["#4f46e5", "#f59e0b", "#10b981", "#ec4899"]
+        });
+
+        if (Date.now() < end) {
+          requestAnimationFrame(frame);
+        }
+      })();
+    }
+  </script>
+</body>
+</html>
